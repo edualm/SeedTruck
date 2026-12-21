@@ -96,11 +96,12 @@ struct TorrentHandlerView: View {
             HStack(spacing: 8) {
                 if processing {
                     ProgressView()
+                        .controlSize(.small)
                         .tint(.white)
                         .accessibilityHidden(true)
-                    Text("Adding Torrent...")
+                    Text("Adding…")
                 } else {
-                    Label("Start Download", systemImage: "square.and.arrow.down.on.square")
+                    Label("Download", systemImage: "square.and.arrow.down.on.square")
                 }
             }
             .fontWeight(.semibold)

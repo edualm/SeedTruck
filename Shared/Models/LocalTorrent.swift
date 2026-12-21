@@ -33,11 +33,24 @@ enum TorrentImportError: Error, Equatable, LocalizedError, Sendable {
     case fileTooLarge(maximumBytes: Int)
     case malformedMetadata
     case metadataLimitExceeded
+    case unsupportedLink
+    case downloadFailed(statusCode: Int?)
+    case notATorrent
 
     var errorDescription: String? {
         switch self {
         case .unsupportedType:
             return "Choose a valid .torrent file or magnet link."
+        case .unsupportedLink:
+            return "Enter a magnet link or a web link to a .torrent file."
+        case .downloadFailed(let statusCode?) where statusCode == 401 || statusCode == 403:
+            return "The website refused to send the torrent file. It may require you to be signed in."
+        case .downloadFailed(let statusCode?):
+            return "The torrent file could not be downloaded (HTTP \(statusCode))."
+        case .downloadFailed(nil):
+            return "The torrent file could not be downloaded. Check the link and your connection."
+        case .notATorrent:
+            return "The link didn't return a torrent file. The website may require you to be signed in."
         case .unreadableFile:
             return "The torrent file could not be read."
         case .fileTooLarge(let maximumBytes):

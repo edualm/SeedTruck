@@ -37,6 +37,33 @@ extension LocalTorrent {
         }
     }
 
+    /// Builds a torrent from a link the user pasted or typed: a magnet link, or a web link to a `.torrent` file.
+    ///
+    /// A web link is downloaded into memory and validated like a local file, so nothing is saved to the device.
+    static func importing(
+        link text: String,
+        session: URLSession = .shared,
+        limits: TorrentImportLimits = .appDefault
+    ) async throws -> LocalTorrent {
+        let link = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: link), let scheme = url.scheme?.lowercased() else {
+            throw TorrentImportError.unsupportedLink
+        }
+
+        switch scheme {
+        case "magnet":
+            return try LocalTorrent(validating: url, limits: limits)
+        case "http", "https":
+            guard url.host?.isEmpty == false else {
+                throw TorrentImportError.unsupportedLink
+            }
+            let data = try await downloadTorrentData(from: url, session: session, limits: limits)
+            return try LocalTorrent(validating: data, limits: limits)
+        default:
+            throw TorrentImportError.unsupportedLink
+        }
+    }
+
     init(validating data: Data, limits: TorrentImportLimits = .appDefault) throws {
         guard data.count <= limits.maximumEncodedBytes else {
             throw TorrentImportError.fileTooLarge(maximumBytes: limits.maximumEncodedBytes)
@@ -46,6 +73,68 @@ extension LocalTorrent {
         let root = try parser.parseDocument()
         let metadata = try TorrentMetadataDecoder(root: root, bytes: parser.bytes, limits: limits).decode()
         self = .torrent(data: data, metadata: metadata, labels: [])
+    }
+
+    /// Streams the response so a large or endless body is abandoned at the import limit instead of filling memory.
+    private static func downloadTorrentData(
+        from url: URL,
+        session: URLSession,
+        limits: TorrentImportLimits
+    ) async throws -> Data {
+        var request = URLRequest(url: url, timeoutInterval: 30)
+        request.setValue("application/x-bittorrent, */*;q=0.8", forHTTPHeaderField: "Accept")
+
+        let bytes: URLSession.AsyncBytes
+        let response: URLResponse
+        do {
+            (bytes, response) = try await session.bytes(for: request)
+        } catch {
+            throw downloadError(for: error)
+        }
+
+        if let httpResponse = response as? HTTPURLResponse,
+           !(200..<300).contains(httpResponse.statusCode) {
+            bytes.task.cancel()
+            throw TorrentImportError.downloadFailed(statusCode: httpResponse.statusCode)
+        }
+        if response.expectedContentLength > Int64(limits.maximumEncodedBytes) {
+            bytes.task.cancel()
+            throw TorrentImportError.fileTooLarge(maximumBytes: limits.maximumEncodedBytes)
+        }
+
+        var data = Data()
+        if response.expectedContentLength > 0 {
+            data.reserveCapacity(Int(response.expectedContentLength))
+        }
+        do {
+            for try await byte in bytes {
+                data.append(byte)
+                if data.count > limits.maximumEncodedBytes {
+                    bytes.task.cancel()
+                    throw TorrentImportError.fileTooLarge(maximumBytes: limits.maximumEncodedBytes)
+                }
+            }
+        } catch let error as TorrentImportError {
+            throw error
+        } catch {
+            throw downloadError(for: error)
+        }
+
+        // A torrent is a bencoded dictionary. Anything else is usually a web page, such as a sign-in form.
+        guard data.first == ASCII.dictionary else {
+            throw TorrentImportError.notATorrent
+        }
+        return data
+    }
+
+    private static func downloadError(for error: Error) -> Error {
+        if error is CancellationError {
+            return error
+        }
+        if let urlError = error as? URLError, urlError.code == .cancelled {
+            return CancellationError()
+        }
+        return TorrentImportError.downloadFailed(statusCode: nil)
     }
 
     private static func readTorrentData(

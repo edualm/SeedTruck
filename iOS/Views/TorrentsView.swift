@@ -27,7 +27,7 @@ struct TorrentsView: View {
     
     private var addMenuItems: [MenuItem] {
         [
-            .init(name: "Magnet Link", systemImage: "link") {
+            .init(name: "Magnet or Torrent Link", systemImage: "link") {
                 self.presentedSheet = .addMagnet
             },
             .init(name: "Torrent File", systemImage: "doc") {
@@ -182,7 +182,7 @@ struct TorrentsView: View {
                         Image(systemName: "link.badge.plus")
                     }
                     .accessibilityLabel("Add Torrent")
-                    .accessibilityHint("Add a magnet link or torrent file")
+                    .accessibilityHint("Add a torrent from a link or file")
                 }
             } else {
                 EmptyView()

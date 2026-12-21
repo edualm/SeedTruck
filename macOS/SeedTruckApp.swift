@@ -73,7 +73,7 @@ private struct FileCommands: Commands {
             .keyboardShortcut("o")
             .disabled(actions == nil)
 
-            Button("Open Magnet Link...") {
+            Button("Open Link...") {
                 actions?.openMagnetLink()
             }
             .keyboardShortcut("u")

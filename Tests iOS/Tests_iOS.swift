@@ -772,6 +772,136 @@ final class Tests_iOS: XCTestCase {
         }
     }
 
+    private func stubbedLinkSession(_ handler: @escaping URLProtocolStub.Handler) -> URLSession {
+        URLProtocolStub.setHandler(handler)
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [URLProtocolStub.self]
+        return URLSession(configuration: configuration)
+    }
+
+    private var linkTestDocument: Data {
+        torrentDocument(info: [
+            "length": bencodedInteger(123),
+            "name": bencodedString("linked.iso"),
+            "piece length": bencodedInteger(16_384),
+            "pieces": bencodedBytes(Data(repeating: 0xAB, count: 20))
+        ])
+    }
+
+    private func assertLinkImport(
+        _ link: String,
+        session: URLSession = .shared,
+        limits: TorrentImportLimits = .appDefault,
+        throws expected: TorrentImportError,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) async {
+        do {
+            _ = try await LocalTorrent.importing(link: link, session: session, limits: limits)
+            XCTFail("Expected \(expected)", file: file, line: line)
+        } catch {
+            XCTAssertEqual(error as? TorrentImportError, expected, file: file, line: line)
+        }
+    }
+
+    func testLinkImportAcceptsMagnetsAndRejectsOtherSchemesWithoutNetwork() async throws {
+        URLProtocolStub.reset()
+        defer { URLProtocolStub.reset() }
+
+        let magnet = try await LocalTorrent.importing(link: "  magnet:?xt=urn:btih:abcdef&dn=Test\n")
+        guard case .magnet(let value, _) = magnet else {
+            return XCTFail("Expected a magnet link")
+        }
+        XCTAssertEqual(value, "magnet:?xt=urn:btih:abcdef&dn=Test")
+
+        for link in ["", "not a link", "ftp://example.com/a.torrent", "file:///tmp/a.torrent", "https://"] {
+            await assertLinkImport(link, throws: .unsupportedLink)
+        }
+        XCTAssertTrue(URLProtocolStub.requests.isEmpty)
+    }
+
+    func testLinkImportDownloadsAndValidatesTorrentInMemory() async throws {
+        defer { URLProtocolStub.reset() }
+        let document = linkTestDocument
+        let session = stubbedLinkSession { _, _ in
+            .init(headers: ["Content-Type": "application/x-bittorrent"], data: document)
+        }
+
+        let torrent = try await LocalTorrent.importing(
+            link: " https://tracker.example/download.php?id=1&passkey=abc ",
+            session: session
+        )
+
+        guard case .torrent(let data, let metadata, _) = torrent else {
+            return XCTFail("Expected torrent metainfo")
+        }
+        XCTAssertEqual(data, document)
+        XCTAssertEqual(metadata.name, "linked.iso")
+        XCTAssertEqual(metadata.totalSize, 123)
+
+        let request = try XCTUnwrap(URLProtocolStub.requests.first)
+        XCTAssertEqual(request.url?.absoluteString, "https://tracker.example/download.php?id=1&passkey=abc")
+        XCTAssertEqual(request.httpMethod, "GET")
+    }
+
+    func testLinkImportExplainsNonTorrentAndFailedResponses() async {
+        defer { URLProtocolStub.reset() }
+
+        let signInPage = stubbedLinkSession { _, _ in
+            .init(headers: ["Content-Type": "text/html"], data: Data("<!doctype html><form>Sign in</form>".utf8))
+        }
+        await assertLinkImport("https://site.example/a.torrent", session: signInPage, throws: .notATorrent)
+
+        let forbidden = stubbedLinkSession { _, _ in .init(statusCode: 403) }
+        await assertLinkImport(
+            "https://site.example/a.torrent",
+            session: forbidden,
+            throws: .downloadFailed(statusCode: 403)
+        )
+
+        let offline = stubbedLinkSession { _, _ in throw URLError(.notConnectedToInternet) }
+        await assertLinkImport(
+            "http://site.example/a.torrent",
+            session: offline,
+            throws: .downloadFailed(statusCode: nil)
+        )
+
+        let corrupt = stubbedLinkSession { _, _ in .init(data: Data("d4:infodejunk".utf8)) }
+        await assertLinkImport("https://site.example/a.torrent", session: corrupt, throws: .malformedMetadata)
+    }
+
+    func testLinkImportEnforcesSizeLimitWhileDownloading() async {
+        defer { URLProtocolStub.reset() }
+        let document = linkTestDocument
+        let limits = TorrentImportLimits(
+            maximumEncodedBytes: document.count - 1,
+            maximumDepth: 64,
+            maximumNodes: 100_000,
+            maximumFiles: 25_000,
+            maximumPathComponents: 128,
+            maximumTextBytes: 4_096
+        )
+        let expected = TorrentImportError.fileTooLarge(maximumBytes: limits.maximumEncodedBytes)
+
+        let declaredLength = stubbedLinkSession { _, _ in
+            .init(headers: ["Content-Length": "\(document.count)"], data: document)
+        }
+        await assertLinkImport(
+            "https://site.example/a.torrent",
+            session: declaredLength,
+            limits: limits,
+            throws: expected
+        )
+
+        let undeclaredLength = stubbedLinkSession { _, _ in .init(data: document) }
+        await assertLinkImport(
+            "https://site.example/a.torrent",
+            session: undeclaredLength,
+            limits: limits,
+            throws: expected
+        )
+    }
+
     func testTorrentActionIdentifiersIncludeServerIdentity() {
         let firstServerID = UUID()
         let first = TorrentActionIdentifier(
