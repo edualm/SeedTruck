@@ -34,6 +34,10 @@ struct TorrentListView: View {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var actionController: TorrentActionController
     @StateObject private var listState: TorrentListState
+    @State private var pendingRemoval: TorrentRemovalConfirmation?
+    #if os(iOS)
+    @State private var pendingRemovalChoice: RemoteTorrent?
+    #endif
     #if os(tvOS)
     @FocusState private var focusedTorrentID: String?
     #endif
@@ -217,8 +221,21 @@ struct TorrentListView: View {
         )
     }
 
+    #if os(iOS)
+    private var removalChoiceIsPresented: Binding<Bool> {
+        Binding(
+            get: { pendingRemovalChoice != nil },
+            set: { isPresented in
+                if !isPresented {
+                    pendingRemovalChoice = nil
+                }
+            }
+        )
+    }
+    #endif
+
     @ViewBuilder
-    private func actionButtons(for torrent: RemoteTorrent) -> some View {
+    private func primaryActionButton(for torrent: RemoteTorrent) -> some View {
         switch torrent.primaryAction {
         case .start:
             Button {
@@ -236,6 +253,42 @@ struct TorrentListView: View {
             .disabled(isPerformingAction(on: torrent))
         case .remove, .none:
             EmptyView()
+        }
+    }
+
+    /// The actions offered for a torrent row, shared by every platform's context menu.
+    @ViewBuilder
+    private func actionMenu(for torrent: RemoteTorrent) -> some View {
+        primaryActionButton(for: torrent)
+
+        Divider()
+
+        Button {
+            pendingRemoval = TorrentRemovalConfirmation(torrent: torrent, policy: .keepLocalData)
+        } label: {
+            Label("Remove Torrent…", systemImage: RemoteTorrent.Action.remove(.keepLocalData).systemImage)
+        }
+        .disabled(isPerformingAction(on: torrent))
+
+        Button(role: .destructive) {
+            pendingRemoval = TorrentRemovalConfirmation(torrent: torrent, policy: .deleteLocalData)
+        } label: {
+            Label("Remove Torrent and Delete Files…", systemImage: RemoteTorrent.Action.remove(.deleteLocalData).systemImage)
+        }
+        .disabled(isPerformingAction(on: torrent))
+    }
+
+    private func remove(_ torrent: RemoteTorrent, policy: RemoteTorrent.RemovalPolicy) {
+        guard let server else {
+            return
+        }
+
+        let serverID = server.id
+        let torrentID = torrent.id
+        actionController.perform(.remove(policy), on: torrent, server: server) {
+            if self.server?.id == serverID, selectedTorrentId == torrentID {
+                selectedTorrentId = nil
+            }
         }
     }
 
@@ -262,7 +315,7 @@ struct TorrentListView: View {
                 .padding(.horizontal, 5)
         }
         .contextMenu {
-            actionButtons(for: torrent)
+            actionMenu(for: torrent)
         }
         .accessibilityIdentifier("torrent-row-\(torrent.id)")
         #elseif os(iOS)
@@ -272,9 +325,23 @@ struct TorrentListView: View {
                 .padding(.horizontal, 5)
         }
         .navigationLinkIndicatorVisibility(.hidden)
-        .swipeActions(edge: .trailing) {
-            actionButtons(for: torrent)
+        .swipeActions(edge: .leading) {
+            primaryActionButton(for: torrent)
                 .tint(.accentColor)
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            // Not `role: .destructive`: the list would animate the row away
+            // before the user has picked what to do with the files.
+            Button {
+                pendingRemovalChoice = torrent
+            } label: {
+                Label("Remove", systemImage: "trash")
+            }
+            .tint(.red)
+            .disabled(isPerformingAction(on: torrent))
+        }
+        .contextMenu {
+            actionMenu(for: torrent)
         }
         .accessibilityIdentifier("torrent-row-\(torrent.id)")
         #else
@@ -292,7 +359,7 @@ struct TorrentListView: View {
         #if os(tvOS)
         .focused($focusedTorrentID, equals: torrent.id)
         .contextMenu {
-            actionButtons(for: torrent)
+            actionMenu(for: torrent)
         }
         #endif
         .accessibilityIdentifier("torrent-row-\(torrent.id)")
@@ -493,6 +560,27 @@ struct TorrentListView: View {
             if focusedTorrentID == nil || !torrentIDs.contains(focusedTorrentID ?? "") {
                 focusedTorrentID = torrentIDs.first
             }
+        }
+        #endif
+        .torrentRemovalConfirmation($pendingRemoval) { confirmation in
+            remove(confirmation.torrent, policy: confirmation.policy)
+        }
+        #if os(iOS)
+        .confirmationDialog(
+            pendingRemovalChoice.map { "Remove \u{201C}\($0.name)\u{201D}?" } ?? "",
+            isPresented: removalChoiceIsPresented,
+            titleVisibility: .visible,
+            presenting: pendingRemovalChoice
+        ) { torrent in
+            Button("Remove and Keep Files") {
+                remove(torrent, policy: .keepLocalData)
+            }
+            Button("Remove and Delete Files", role: .destructive) {
+                remove(torrent, policy: .deleteLocalData)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { torrent in
+            Text("Choose whether to keep its downloaded files (\(ByteCountFormatter.humanReadableFileSize(bytes: torrent.size))) on disk or permanently delete them.")
         }
         #endif
         .alert("Torrent Action Failed", isPresented: actionErrorIsPresented) {

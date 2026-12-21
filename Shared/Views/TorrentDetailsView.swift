@@ -376,19 +376,11 @@ struct TorrentDetailsView: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
-        .alert(item: $presenter.pendingRemoval) { confirmation in
-            Alert(
-                title: Text(confirmation.title),
-                message: Text(confirmation.message),
-                primaryButton: .destructive(Text(confirmation.confirmButtonTitle)) {
-                    presenter.confirmRemoval(
-                        confirmation.id,
-                        from: torrent,
-                        server: server,
-                        onSuccess: completeRemoval
-                    )
-                },
-                secondaryButton: .cancel()
+        .torrentRemovalConfirmation($presenter.pendingRemoval) { confirmation in
+            presenter.confirmRemoval(
+                confirmation,
+                server: server,
+                onSuccess: completeRemoval
             )
         }
         .onChange(of: actionFailure) { _, failure in

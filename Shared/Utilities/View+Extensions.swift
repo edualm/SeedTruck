@@ -40,6 +40,31 @@ private struct ServerStoreErrorAlert: ViewModifier {
     }
 }
 
+private struct TorrentRemovalConfirmationAlert: ViewModifier {
+
+    @Binding var confirmation: TorrentRemovalConfirmation?
+    let onConfirm: (TorrentRemovalConfirmation) -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .alert(
+                confirmation?.title ?? "",
+                isPresented: Binding(
+                    get: { confirmation != nil },
+                    set: { if !$0 { confirmation = nil } }
+                ),
+                presenting: confirmation
+            ) { confirmation in
+                Button(confirmation.confirmButtonTitle, role: .destructive) {
+                    onConfirm(confirmation)
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: { confirmation in
+                Text(confirmation.message)
+            }
+    }
+}
+
 extension View {
     
     func centered() -> some View {
@@ -48,5 +73,13 @@ extension View {
 
     func serverStoreErrorAlert() -> some View {
         modifier(ServerStoreErrorAlert())
+    }
+
+    /// Asks the user to confirm a torrent removal before `onConfirm` runs.
+    func torrentRemovalConfirmation(
+        _ confirmation: Binding<TorrentRemovalConfirmation?>,
+        onConfirm: @escaping (TorrentRemovalConfirmation) -> Void
+    ) -> some View {
+        modifier(TorrentRemovalConfirmationAlert(confirmation: confirmation, onConfirm: onConfirm))
     }
 }

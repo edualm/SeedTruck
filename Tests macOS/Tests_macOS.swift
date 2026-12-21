@@ -162,6 +162,8 @@ final class Tests_macOS: XCTestCase {
 
         XCTAssertTrue(app.menuItems["Start"].waitForExistence(timeout: 2))
         XCTAssertTrue(app.menuItems["Pause"].exists)
+        XCTAssertTrue(app.menuItems["Remove Torrent…"].exists)
+        XCTAssertTrue(app.menuItems["Remove Torrent and Delete Files…"].exists)
     }
 
     func testFileMenuMatchesImportWorkflow() throws {

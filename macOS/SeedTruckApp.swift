@@ -22,8 +22,10 @@ struct TorrentCommandActions {
 
     let canStart: Bool
     let canPause: Bool
+    let canRemove: Bool
     let start: () -> Void
     let pause: () -> Void
+    let remove: (RemoteTorrent.RemovalPolicy) -> Void
 }
 
 private struct TorrentCommandActionsKey: FocusedValueKey {
@@ -99,6 +101,20 @@ private struct TorrentCommands: Commands {
             }
             .keyboardShortcut("p", modifiers: [.command, .shift])
             .disabled(actions?.canPause != true)
+
+            Divider()
+
+            Button("Remove Torrent…") {
+                actions?.remove(.keepLocalData)
+            }
+            .keyboardShortcut(.delete, modifiers: .command)
+            .disabled(actions?.canRemove != true)
+
+            Button("Remove Torrent and Delete Files…") {
+                actions?.remove(.deleteLocalData)
+            }
+            .keyboardShortcut(.delete, modifiers: [.command, .option])
+            .disabled(actions?.canRemove != true)
         }
     }
 }

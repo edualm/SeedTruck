@@ -30,6 +30,8 @@ struct TorrentsView: View {
     @State private var importErrorMessage: String?
     @State private var presentedSheet: PresentedSheet?
     @State private var showingTorrentFileImporter = false
+    @State private var pendingRemoval: TorrentRemovalConfirmation?
+    @FocusState private var isSearchFocused: Bool
     
     @State var filterQuery: String = ""
 
@@ -135,9 +137,33 @@ struct TorrentsView: View {
         return TorrentCommandActions(
             canStart: canStart,
             canPause: canPause,
+            // While typing in the search field or a sheet, ⌘⌫ belongs to the text field
+            // (delete to start of line).
+            canRemove: !isPerformingAction && !isSearchFocused && presentedSheet == nil,
             start: { actionController.perform(.start, on: torrent, server: server) },
-            pause: { actionController.perform(.stop, on: torrent, server: server) }
+            pause: { actionController.perform(.stop, on: torrent, server: server) },
+            remove: { policy in
+                pendingRemoval = TorrentRemovalConfirmation(torrent: torrent, policy: policy)
+            }
         )
+    }
+
+    private func confirmRemoval(_ confirmation: TorrentRemovalConfirmation) {
+        guard let server = selectedServer else {
+            return
+        }
+
+        let serverID = server.id
+        let torrentID = confirmation.torrent.id
+        actionController.perform(
+            .remove(confirmation.policy),
+            on: confirmation.torrent,
+            server: server
+        ) {
+            if selectedServer?.id == serverID, selectedTorrentId == torrentID {
+                selectedTorrentId = nil
+            }
+        }
     }
     
     var body: some View {
@@ -251,6 +277,7 @@ struct TorrentsView: View {
             }
             .navigationTitle(selectedServer?.name ?? "Torrents")
             .searchable(text: $filterQuery, prompt: "Search torrents")
+            .searchFocused($isSearchFocused)
             .navigationSplitViewColumnWidth(min: 375, ideal: 375)
         } detail: {
             // Detail view
@@ -321,6 +348,7 @@ struct TorrentsView: View {
                 EmptyView()
             }
         }
+        .torrentRemovalConfirmation($pendingRemoval, onConfirm: confirmRemoval)
         .alert("Unable to Add Torrent", isPresented: showingImportError) {
             Button("OK", role: .cancel) {
                 importErrorMessage = nil

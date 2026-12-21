@@ -481,13 +481,19 @@ struct TorrentDetailProjection: Equatable, Sendable {
 
 struct TorrentRemovalConfirmation: Identifiable, Equatable, Sendable {
 
-    let id: RemoteTorrent.RemovalPolicy
+    let torrent: RemoteTorrent
+    let policy: RemoteTorrent.RemovalPolicy
     let title: String
     let message: String
     let confirmButtonTitle: String
 
+    var id: String {
+        "\(torrent.id):\(policy)"
+    }
+
     init(torrent: RemoteTorrent, policy: RemoteTorrent.RemovalPolicy) {
-        id = policy
+        self.torrent = torrent
+        self.policy = policy
         let size = ByteCountFormatter.humanReadableFileSize(bytes: torrent.size)
 
         switch policy {

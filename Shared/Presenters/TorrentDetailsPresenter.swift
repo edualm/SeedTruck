@@ -170,15 +170,14 @@ final class TorrentDetailsPresenter: ObservableObject {
     }
 
     func confirmRemoval(
-        _ policy: RemoteTorrent.RemovalPolicy,
-        from torrent: RemoteTorrent,
+        _ confirmation: TorrentRemovalConfirmation,
         server: Server,
         onSuccess: @escaping () -> Void
     ) {
         pendingRemoval = nil
         actionController.perform(
-            .remove(policy),
-            on: torrent,
+            .remove(confirmation.policy),
+            on: confirmation.torrent,
             server: server,
             showsErrorAlert: false,
             onSuccess: onSuccess
