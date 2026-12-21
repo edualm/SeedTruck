@@ -176,9 +176,9 @@ final class Tests_macOS: XCTestCase {
         fileMenu.click()
 
         let openTorrentFile = app.menuItems["Open Torrent File..."]
-        let openMagnetLink = app.menuItems["Open Magnet Link..."]
+        let openLink = app.menuItems["Open Link..."]
         XCTAssertTrue(openTorrentFile.waitForExistence(timeout: 2))
-        XCTAssertTrue(openMagnetLink.exists)
+        XCTAssertTrue(openLink.exists)
         XCTAssertFalse(app.menuItems["New"].exists)
         XCTAssertFalse(app.menuItems["Open Recent"].exists)
         XCTAssertFalse(app.menuItems["Save"].exists)
